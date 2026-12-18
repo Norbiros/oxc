@@ -1,0 +1,154 @@
+name: Release @esinoxc/oxlint
+
+# oxlint plus the whole-file JS plugin API (see .github/esinoxc/README.md), published as
+# `@esinoxc/oxlint` and `@esinoxc/oxlint-binding-*`. Tag `esinoxc-v<oxlint version>` to release.
+
+permissions: {}
+
+# A push to an `esinoxc/*` branch is a dry run: it builds and smoke-tests without publishing.
+# `workflow_dispatch` would only work from the fork's default branch, which tracks upstream.
+on:
+  push:
+    branches:
+      - esinoxc/**
+    tags:
+      - esinoxc-v*
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
+
+      - name: Tag matches oxlint version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(node -p "require('./npm/oxlint/package.json').version")
+          test "$REF_NAME" = "esinoxc-v$version" || { echo "tag $REF_NAME does not match oxlint $version" >&2; exit 1; }
+
+  build:
+    needs: check
+    name: Build ${{ matrix.target }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            build: pnpm run build-napi-release --target x86_64-unknown-linux-gnu --use-napi-cross
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            build: pnpm run build-napi-release --target aarch64-unknown-linux-gnu --use-napi-cross
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            build: pnpm run build-napi-release --target x86_64-unknown-linux-musl -x
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            build: pnpm run build-napi-release --target x86_64-apple-darwin
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            build: pnpm run build-napi-release --target aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            build: pnpm run build-napi-release --target x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    env:
+      # clang lacks the MSVC intrinsics mimalloc needs on windows targets.
+      TARGET_CC: ${{ !contains(matrix.target, 'pc-windows-msvc') && 'clang' || '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - if: ${{ contains(matrix.os, 'windows') }}
+        run: git config --system core.longpaths true
+
+      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
+
+      - uses: oxc-project/setup-node@f46a72f95efdc55273fcd042d61c84e723b2892c # v1.4.1
+
+      - uses: goto-bus-stop/setup-zig@abea47f85e598557f500fa1fd2ab7464fcb39406 # v2.2.1
+        if: ${{ contains(matrix.target, 'musl') }}
+        with:
+          version: 0.13.0
+
+      - run: rustup target add ${{ matrix.target }}
+
+      - run: node .github/esinoxc/rename.mjs
+
+      - name: Build native binding
+        working-directory: apps/oxlint
+        run: ${{ matrix.build }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          if-no-files-found: error
+          name: oxlint-bindings-${{ matrix.target }}
+          path: apps/oxlint/src-js/*.node
+
+  publish:
+    needs: build
+    name: Publish
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write # npm trusted publishing and provenance
+    env:
+      package_path: npm/oxlint
+      npm_dir: npm/oxlint-release
+      DRY_RUN: ${{ !startsWith(github.ref, 'refs/tags/esinoxc-v') }}
+    steps:
+      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
+
+      - uses: oxc-project/setup-node@f46a72f95efdc55273fcd042d61c84e723b2892c # v1.4.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          pattern: oxlint-bindings-*
+
+      - run: node .github/esinoxc/rename.mjs
+
+      - name: Build JS
+        working-directory: apps/oxlint
+        run: pnpm run build-js
+
+      - name: Assemble main package
+        run: |
+          cp -r apps/oxlint/dist "$package_path/dist"
+          cp LICENSE "$package_path/LICENSE"
+          cp .github/esinoxc/README.md "$package_path/README.md"
+
+      # A template-only SFC must be linted and reported at its real position.
+      - name: Smoke test
+        run: |
+          binding=oxlint.linux-x64-gnu.node
+          cp "artifacts/oxlint-bindings-x86_64-unknown-linux-gnu/$binding" "$package_path/dist/"
+          node "$package_path/bin/oxlint" --version
+          cd apps/oxlint/test/fixtures/vue_actual_ranges
+          set +e
+          output=$(node "$GITHUB_WORKSPACE/$package_path/bin/oxlint" files/template-only.vue)
+          set -e
+          echo "$output"
+          grep -q "files/template-only.vue:2:9" <<< "$output"
+          rm "$GITHUB_WORKSPACE/$package_path/dist/$binding"
+
+      - name: Assemble binding packages
+        run: |
+          mkdir -p "$npm_dir"
+          pnpm napi create-npm-dirs --package-json-path "$package_path/package.json" --npm-dir "$npm_dir"
+          pnpm napi artifacts --package-json-path "$package_path/package.json" --build-output-dir apps/oxlint/src-js --npm-dir "$npm_dir"
+          ls -la "$npm_dir"/*/
+
+      - name: Publish
+        if: env.DRY_RUN != 'true'
+        run: |
+          # Publishes `@esinoxc/oxlint-binding-*` and adds them as `optionalDependencies`.
+          pnpm napi pre-publish --no-gh-release -t npm --package-json-path "$package_path/package.json" --npm-dir "$npm_dir"
+          bash .github/scripts/publish-if-needed.sh "$package_path" --provenance --access public --no-git-checks
