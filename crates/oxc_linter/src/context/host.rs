@@ -9,7 +9,7 @@ use std::{
 use oxc_allocator::{Allocator, ArenaBox};
 use oxc_parser::Token;
 use oxc_semantic::Semantic;
-use oxc_span::SourceType;
+use oxc_span::{SourceType, Span};
 
 use crate::{
     AllowWarnDeny, FrameworkFlags,
@@ -50,6 +50,8 @@ pub struct ContextSubHost<'a> {
     /// Parser tokens collected during parsing.
     /// Empty if parsing failed, or tokens are disabled (no JS plugins).
     pub(super) parser_tokens: ArenaBox<'a, [Token]>,
+    /// Original source text for the whole file being linted.
+    pub(super) actual_source_text: &'a str,
     /// The source text offset of the sub host
     pub(super) source_text_offset: u32,
 }
@@ -78,6 +80,8 @@ impl<'a> ContextSubHost<'a> {
         let disable_directives = DisableDirectivesBuilder::new()
             .with_respect_eslint_disable_directives(options.respect_eslint_disable_directives)
             .build(semantic.source_text(), semantic.comments());
+        let actual_source_text =
+            options.actual_source_text.unwrap_or_else(|| semantic.source_text());
 
         Self {
             semantic,
@@ -86,6 +90,7 @@ impl<'a> ContextSubHost<'a> {
             disable_directives,
             framework_options: options.framework_options,
             parser_tokens: options.parser_tokens,
+            actual_source_text,
         }
     }
 
@@ -100,6 +105,11 @@ impl<'a> ContextSubHost<'a> {
         self.framework_options
     }
 
+    /// Shared reference to the original full-file source text.
+    pub(crate) fn actual_source_text(&self) -> &'a str {
+        self.actual_source_text
+    }
+
     /// Source text of this script block.
     #[inline]
     pub fn source_text(&self) -> &'a str {
@@ -111,6 +121,7 @@ impl<'a> ContextSubHost<'a> {
 pub struct ContextSubHostOptions<'a> {
     pub framework_options: FrameworkOptions,
     pub parser_tokens: ArenaBox<'a, [Token]>,
+    pub actual_source_text: Option<&'a str>,
     pub respect_eslint_disable_directives: bool,
 }
 
@@ -119,6 +130,7 @@ impl Default for ContextSubHostOptions<'_> {
         Self {
             framework_options: FrameworkOptions::Default,
             parser_tokens: ArenaBox::new_empty_boxed_slice(),
+            actual_source_text: None,
             respect_eslint_disable_directives: true,
         }
     }
@@ -292,6 +304,24 @@ impl<'a> ContextHost<'a> {
         &mut self.current_sub_host_mut().parser_tokens
     }
 
+    /// Shared reference to the original full-file source text of the current file.
+    pub(crate) fn actual_source_text(&self) -> &'a str {
+        self.current_sub_host().actual_source_text()
+    }
+
+    /// Whether a disable directive suppresses `rule` at `span`, given in full-file coordinates.
+    /// Directives in a `<script>` block only apply within that block.
+    pub(crate) fn is_disabled_in_actual_coordinates(&self, rule: &str, span: Span) -> bool {
+        self.sub_hosts.iter().any(|sub_host| {
+            let start = sub_host.source_text_offset;
+            #[expect(clippy::cast_possible_truncation)]
+            let end = start + sub_host.source_text().len() as u32;
+            start <= span.start
+                && span.end <= end
+                && sub_host.disable_directives.contains(rule, span.move_left(start))
+        })
+    }
+
     /// Path to the file being linted.
     ///
     /// When created from a [`LintService`](`crate::service::LintService`), this
@@ -351,6 +381,18 @@ impl<'a> ContextHost<'a> {
             diagnostic.move_offset(self.current_sub_host().source_text_offset);
         }
         self.diagnostics.borrow_mut().push(diagnostic);
+    }
+
+    /// Add a diagnostic that is already expressed in actual file coordinates.
+    pub(crate) fn push_diagnostic_in_actual_coordinates(&self, diagnostic: Message) {
+        let mut diagnostics = self.diagnostics.borrow_mut();
+        // Every sub host is linted with the whole file in view, so each can report the same diagnostic.
+        if self.sub_hosts.len() > 1
+            && diagnostics.iter().any(|existing| existing.error == diagnostic.error)
+        {
+            return;
+        }
+        diagnostics.push(diagnostic);
     }
 
     // Append a list of diagnostics. Only used in report_unused_directives.

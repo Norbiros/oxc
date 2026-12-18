@@ -41,8 +41,10 @@ use oxc_parser::Token;
 use oxc_span::Span;
 
 #[cfg(all(target_pointer_width = "64", target_endian = "little"))]
-use crate::external_linter::GlobalsAndEnvs;
+use crate::external_linter::{DiagnosticRangeKind, GlobalsAndEnvs};
 
+#[cfg(all(target_pointer_width = "64", target_endian = "little"))]
+mod actual_source;
 mod ast_util;
 mod config;
 mod context;
@@ -782,6 +784,9 @@ impl Linter {
             converter.convert_offset(&mut source_text_utf16_len);
         }
 
+        let actual_source =
+            actual_source::ActualSource::new(ctx_host, original_source_text, source_text);
+
         // Convert token spans to UTF-16 and update token kinds
         #[expect(clippy::if_not_else, clippy::cast_possible_truncation)]
         let (tokens_offset, tokens_len) = if !tokens.is_empty() {
@@ -872,6 +877,7 @@ impl Linter {
             globals_json,
             rule_timing_store.is_some(),
             self.workspace_uri.as_ref().map(ToString::to_string),
+            actual_source.for_js(),
             allocator,
         );
         match result {
@@ -879,6 +885,15 @@ impl Linter {
                 self.record_external_timings(rule_timing_store, external_rules, timings);
 
                 for diagnostic in diagnostics {
+                    let in_actual_range = diagnostic.range_kind == DiagnosticRangeKind::Actual;
+                    let (original_source_text, has_bom, span_converter, source_text_utf16_len) =
+                        actual_source.for_diagnostic(diagnostic.range_kind).unwrap_or((
+                            original_source_text,
+                            has_bom,
+                            &span_converter,
+                            source_text_utf16_len,
+                        ));
+
                     // Convert UTF-16 offsets back to UTF-8.
                     // External plugins may report locations outside the source text, or which end
                     // before they start. Clamp them to the end of the source, and represent
@@ -896,10 +911,12 @@ impl Linter {
                     let (plugin_name, rule_name) =
                         self.config.resolve_plugin_rule_names(external_rule_id);
 
-                    if ctx_host
-                        .disable_directives()
-                        .contains(&format!("{plugin_name}/{rule_name}"), span)
-                    {
+                    if actual_source::is_disabled(
+                        ctx_host,
+                        &format!("{plugin_name}/{rule_name}"),
+                        span,
+                        in_actual_range,
+                    ) {
                         continue;
                     }
 
@@ -907,7 +924,7 @@ impl Linter {
                     let create_fix = |fixes, fix_kind| match convert_and_merge_js_fixes(
                         fixes,
                         original_source_text,
-                        &span_converter,
+                        span_converter,
                         has_bom,
                     ) {
                         Ok(fix) => Some(fix.with_kind(fix_kind)),
@@ -950,13 +967,17 @@ impl Linter {
                         PossibleFixes::from(fix)
                     };
 
-                    ctx_host.push_diagnostic(Message::new(
-                        OxcDiagnostic::error(diagnostic.message)
-                            .with_label(span)
-                            .with_error_code(plugin_name.to_string(), rule_name.to_string())
-                            .with_severity(severity.into()),
-                        possible_fixes,
-                    ));
+                    actual_source::push_diagnostic(
+                        ctx_host,
+                        Message::new(
+                            OxcDiagnostic::error(diagnostic.message)
+                                .with_label(span)
+                                .with_error_code(plugin_name.to_string(), rule_name.to_string())
+                                .with_severity(severity.into()),
+                            possible_fixes,
+                        ),
+                        in_actual_range,
+                    );
                 }
             }
             Err(LintFileFailure { message: error, timings }) => {

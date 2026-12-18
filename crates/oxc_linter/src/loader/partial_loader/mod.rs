@@ -1,5 +1,5 @@
 use memchr::{memmem::Finder, memmem::FinderRev};
-use oxc_span::VALID_EXTENSIONS;
+use oxc_span::{SourceType, VALID_EXTENSIONS};
 
 use crate::loader::JavaScriptSource;
 
@@ -59,6 +59,18 @@ impl PartialLoader {
             "Sections are out of order, or overlap"
         );
 
+        sections
+    }
+
+    /// Find the JS/TS sections of a file for a linter with JS plugins.
+    ///
+    /// A file without any JS/TS section still gets one empty section, so JS plugins run on it
+    /// and can report against the whole file.
+    pub fn parse_for_external_linter(self, source_text: &str) -> Vec<JavaScriptSource> {
+        let mut sections = self.parse(source_text);
+        if sections.is_empty() {
+            sections.push(JavaScriptSource::partial(SourceType::mjs(), 0, 0));
+        }
         sections
     }
 }
@@ -246,6 +258,24 @@ mod test_utils {
                     start: source.start,
                 })
                 .collect()
+        }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::PartialLoader;
+
+    #[test]
+    fn test_no_script_for_external_linter() {
+        for (loader, source_text) in [
+            (PartialLoader::Vue, "<template></template>"),
+            (PartialLoader::Svelte, "<div></div>"),
+            (PartialLoader::Astro, "<div></div>"),
+        ] {
+            let sections = loader.parse_for_external_linter(source_text);
+            assert_eq!(sections.len(), 1);
+            assert_eq!((sections[0].start, sections[0].end), (0, 0));
         }
     }
 }
