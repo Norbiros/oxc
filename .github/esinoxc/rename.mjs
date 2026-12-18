@@ -30,10 +30,18 @@ update("apps/oxlint/package.json", (pkg) => {
 update("npm/oxlint/package.json", (pkg) => {
   pkg.name = PACKAGE_NAME;
   pkg.description = "oxlint with whole-file access for JS plugins (actualText, actualRange), built for esinoxc";
-  pkg.homepage = "https://github.com/Norbiros/oxc/tree/esinoxc/.github/esinoxc#readme";
+  pkg.homepage = `https://github.com/Norbiros/oxc/blob/esinoxc/${pkg.version}/.github/esinoxc/README.md`;
   pkg.bugs = "https://github.com/Norbiros/oxc/issues";
   pkg.repository = { type: "git", url: REPOSITORY, directory: "npm/oxlint" };
   pkg.napi.packageName = BINDING_PACKAGE_NAME;
   pkg.napi.targets = TARGETS;
   delete pkg.optionalDependencies;
 });
+
+// `napi build` regenerates `bindings.js` only in the build jobs; the publish job bundles the
+// committed copy, which would otherwise load the stock binary from `@oxlint/binding-*`.
+const BINDINGS = "apps/oxlint/src-js/bindings.js";
+const bindings = readFileSync(BINDINGS, "utf8");
+const renamed = bindings.replaceAll("@oxlint/binding-", `${BINDING_PACKAGE_NAME}-`);
+if (renamed === bindings) throw new Error(`${BINDINGS}: no @oxlint/binding-* names to rename`);
+writeFileSync(BINDINGS, renamed);

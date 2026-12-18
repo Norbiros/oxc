@@ -125,11 +125,24 @@ jobs:
           cp LICENSE "$package_path/LICENSE"
           cp .github/esinoxc/README.md "$package_path/README.md"
 
-      # A template-only SFC must be linted and reported at its real position.
+      - name: Assemble binding packages
+        run: |
+          mkdir -p "$npm_dir"
+          pnpm napi create-npm-dirs --package-json-path "$package_path/package.json" --npm-dir "$npm_dir"
+          pnpm napi artifacts --package-json-path "$package_path/package.json" --build-output-dir apps/oxlint/src-js --npm-dir "$npm_dir"
+          ls -la "$npm_dir"/*/
+
+      # Loads the binary from its binding package, as installs do, and checks that a
+      # template-only SFC is linted and reported at its real position.
       - name: Smoke test
         run: |
-          binding=oxlint.linux-x64-gnu.node
-          cp "artifacts/oxlint-bindings-x86_64-unknown-linux-gnu/$binding" "$package_path/dist/"
+          if grep -n "@oxlint/binding-" "$package_path/dist/bindings.js"; then
+            echo "::error::dist/bindings.js still loads the stock @oxlint/binding-* packages"
+            exit 1
+          fi
+          binding_dir="$package_path/node_modules/@esinoxc/oxlint-binding-linux-x64-gnu"
+          mkdir -p "$(dirname "$binding_dir")"
+          cp -r "$npm_dir/linux-x64-gnu" "$binding_dir"
           node "$package_path/bin/oxlint" --version
           cd apps/oxlint/test/fixtures/vue_actual_ranges
           set +e
@@ -137,14 +150,7 @@ jobs:
           set -e
           echo "$output"
           grep -q "files/template-only.vue:2:9" <<< "$output"
-          rm "$GITHUB_WORKSPACE/$package_path/dist/$binding"
-
-      - name: Assemble binding packages
-        run: |
-          mkdir -p "$npm_dir"
-          pnpm napi create-npm-dirs --package-json-path "$package_path/package.json" --npm-dir "$npm_dir"
-          pnpm napi artifacts --package-json-path "$package_path/package.json" --build-output-dir apps/oxlint/src-js --npm-dir "$npm_dir"
-          ls -la "$npm_dir"/*/
+          rm -r "$GITHUB_WORKSPACE/$package_path/node_modules"
 
       - name: Publish
         if: env.DRY_RUN != 'true'
