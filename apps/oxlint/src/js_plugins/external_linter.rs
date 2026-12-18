@@ -156,6 +156,7 @@ fn wrap_lint_file(cb: JsLintFileCb) -> ExternalLinterLintFileCb {
               globals_json: String,
               collect_timings: bool,
               workspace_uri: Option<String>,
+              actual_source: Option<(String, u32)>,
               allocator: &Allocator| {
             let (tx, rx) = channel();
 
@@ -167,6 +168,8 @@ fn wrap_lint_file(cb: JsLintFileCb) -> ExternalLinterLintFileCb {
             // TODO: Close this soundness hole with type-level guarantees.
             // `buffer` is only passed to JS as an argument of `lintFile`. It's never converted into an `Allocator`.
             let (buffer_id, buffer) = unsafe { get_buffer(allocator) };
+
+            let (actual_source_text, source_text_offset) = actual_source.unzip();
 
             // Send data to JS
             let status = cb.call_with_return_value(
@@ -180,6 +183,8 @@ fn wrap_lint_file(cb: JsLintFileCb) -> ExternalLinterLintFileCb {
                     globals_json,
                     collect_timings,
                     workspace_uri,
+                    actual_source_text,
+                    source_text_offset.unwrap_or(0),
                 )),
                 ThreadsafeFunctionCallMode::NonBlocking,
                 move |result, _env| {
