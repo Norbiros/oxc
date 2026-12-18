@@ -26,12 +26,7 @@ jobs:
       - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
 
       - name: Tag matches oxlint version
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          version=$(node -p "require('./npm/oxlint/package.json').version")
-          test "$REF_NAME" = "esinoxc-v$version" || { echo "tag $REF_NAME does not match oxlint $version" >&2; exit 1; }
+        run: node .github/esinoxc/rename.mjs
 
   build:
     needs: check
@@ -136,6 +131,7 @@ jobs:
       # template-only SFC is linted and reported at its real position.
       - name: Smoke test
         run: |
+          test -f "$package_path/dist/bindings.js"
           if grep -n "@oxlint/binding-" "$package_path/dist/bindings.js"; then
             echo "::error::dist/bindings.js still loads the stock @oxlint/binding-* packages"
             exit 1
@@ -154,6 +150,9 @@ jobs:
 
       - name: Publish
         if: env.DRY_RUN != 'true'
+        env:
+          # npm refuses prerelease versions such as 1.98.0-1 without an explicit dist-tag.
+          NPM_CONFIG_TAG: latest
         run: |
           # Publishes `@esinoxc/oxlint-binding-*` and adds them as `optionalDependencies`.
           pnpm napi pre-publish --no-gh-release -t npm --package-json-path "$package_path/package.json" --npm-dir "$npm_dir"
