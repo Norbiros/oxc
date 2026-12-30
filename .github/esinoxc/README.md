@@ -15,7 +15,7 @@ Replace `oxlint` everywhere in the dependency tree, including the copy that Vite
 ```yaml
 # pnpm-workspace.yaml
 overrides:
-  oxlint: npm:@esinoxc/oxlint@1.98.0-1
+  oxlint: npm:@esinoxc/oxlint@1.99.0
 ```
 
 With npm use `overrides` in `package.json`, with yarn `resolutions`. Keep the oxlint version equal
