@@ -29,17 +29,20 @@ pub enum PartialLoader {
     Vue,
     Astro,
     Svelte,
+    /// A file without JS/TS code. See [`data_files`](crate::data_files).
+    Data,
 }
 
 impl PartialLoader {
     /// Get the [`PartialLoader`] for a file extension.
-    /// Returns `None` if `ext` is not one of [`LINT_PARTIAL_LOADER_EXTENSIONS`].
+    /// Returns `None` if the whole file is JS/TS code.
     pub fn from_ext(ext: &str) -> Option<Self> {
         match ext {
             "vue" => Some(Self::Vue),
             "astro" => Some(Self::Astro),
             "svelte" => Some(Self::Svelte),
-            _ => None,
+            _ if VALID_EXTENSIONS.contains(&ext) => None,
+            _ => Some(Self::Data),
         }
     }
 
@@ -52,6 +55,7 @@ impl PartialLoader {
             Self::Vue => VuePartialLoader::new(source_text).parse(),
             Self::Astro => AstroPartialLoader::new(source_text).parse(),
             Self::Svelte => SveltePartialLoader::new(source_text).parse(),
+            Self::Data => vec![],
         };
 
         debug_assert!(
@@ -272,6 +276,7 @@ mod test {
             (PartialLoader::Vue, "<template></template>"),
             (PartialLoader::Svelte, "<div></div>"),
             (PartialLoader::Astro, "<div></div>"),
+            (PartialLoader::Data, "<script>key</script>: value"),
         ] {
             let sections = loader.parse_for_external_linter(source_text);
             assert_eq!(sections.len(), 1);

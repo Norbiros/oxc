@@ -71,6 +71,12 @@ impl GlobSet {
     pub fn is_match(&self, path: &str) -> bool {
         self.0.iter().any(|glob| fast_glob::glob_match(glob, path))
     }
+
+    /// Like [`Self::is_match`], but ignores patterns which end with `*`, such as `src/**`.
+    /// ESLint uses the same distinction to decide which files `files` adds to a run.
+    pub fn is_explicit_match(&self, path: &str) -> bool {
+        self.0.iter().any(|glob| !glob.ends_with('*') && fast_glob::glob_match(glob, path))
+    }
 }
 
 #[cfg(test)]

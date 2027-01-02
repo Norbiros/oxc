@@ -7,18 +7,12 @@ use std::{
 
 use ignore::{DirEntry, overrides::Override};
 use oxc_config::{all_paths_have_vcs_boundary, configure_walk_builder};
-use oxc_linter::LINTABLE_EXTENSIONS;
 
 use crate::cli::IgnoreOptions;
 
-#[derive(Debug, Clone)]
+/// Empty means files of any type. The config decides later which of them are linted.
+#[derive(Debug, Default, Clone)]
 pub struct Extensions(pub Vec<&'static str>);
-
-impl Default for Extensions {
-    fn default() -> Self {
-        Self(LINTABLE_EXTENSIONS.to_vec())
-    }
-}
 
 pub struct Walk {
     inner: ignore::WalkParallel,
@@ -145,6 +139,9 @@ impl Walk {
         let file_name = file_name.as_ref();
         if [".min.", "-min.", "_min."].iter().any(|e| file_name.contains(e)) {
             return false;
+        }
+        if extensions.0.is_empty() {
+            return true;
         }
         let Some(extension) = dir_entry.path().extension() else { return false };
         let extension = extension.to_string_lossy();

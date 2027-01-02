@@ -201,6 +201,24 @@ nested-config/nested/test.js
 --------------------"
 `;
 
+exports[`LSP linting > unsaved content > should lint other.yaml only if an override names it 1`] = `
+"--- FILE -----------
+config-js-plugin-yaml/other.yaml
+--- Diagnostics ---------
+
+--------------------"
+`;
+
+exports[`LSP linting > unsaved content > should lint test.yaml only if an override names it 1`] = `
+"--- FILE -----------
+config-js-plugin-yaml/test.yaml
+--- Diagnostics ---------
+> 1 | key: template-bad
+    |      ^^^^^^^^^^^^ Error: Unexpected template marker
+  2 |
+--------------------"
+`;
+
 exports[`LSP linting > unsaved content > should pass unsaved content of a partially-loaded file to JS plugins 1`] = `
 "--- FILE -----------
 config-js-plugin-vue/test.vue

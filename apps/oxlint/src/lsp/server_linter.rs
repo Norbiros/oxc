@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use ignore::gitignore::Gitignore;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -17,8 +17,8 @@ use tracing::{debug, error, warn};
 
 use oxc_linter::{
     AllowWarnDeny, Config, ConfigStore, ConfigStoreBuilder, ExternalLinter, ExternalPluginStore,
-    FixKind, LINTABLE_EXTENSIONS, LintIgnoreMatcher, LintOptions, LintRunner, LintRunnerBuilder,
-    LintServiceOptions, Linter, Oxlintrc, read_to_string,
+    FixKind, LintIgnoreMatcher, LintOptions, LintRunner, LintRunnerBuilder, LintServiceOptions,
+    Linter, Oxlintrc, read_to_string,
 };
 
 use oxc_language_server::{
@@ -778,19 +778,9 @@ impl ServerLinter {
         }
     }
 
-    fn is_lintable_extension(path: &Path) -> bool {
-        static WANTED_EXTENSIONS: OnceLock<FxHashSet<&'static str>> = OnceLock::new();
-        let wanted_exts =
-            WANTED_EXTENSIONS.get_or_init(|| LINTABLE_EXTENSIONS.iter().copied().collect());
-
-        path.extension()
-            .and_then(std::ffi::OsStr::to_str)
-            .is_some_and(|ext| wanted_exts.contains(ext))
-    }
-
     fn is_ignored(&self, uri_path: &Path) -> bool {
-        if !Self::is_lintable_extension(uri_path) {
-            debug!("ignored (unsupported extension): {uri_path:?}");
+        if !self.runner.should_lint(uri_path) {
+            debug!("ignored (unsupported file type): {uri_path:?}");
             return true;
         }
 

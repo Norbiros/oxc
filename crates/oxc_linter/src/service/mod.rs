@@ -80,6 +80,10 @@ impl LintService {
         self.runtime.run::<TIMINGS>(file_system, paths, tx_error, diff_manager, rule_timing_store);
     }
 
+    pub(crate) fn linter(&self) -> &Linter {
+        &self.runtime.linter
+    }
+
     pub(crate) fn directives_store(&self) -> &DirectivesStore {
         &self.runtime.directives_store
     }

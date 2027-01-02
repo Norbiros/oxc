@@ -7,6 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
     AllowWarnDeny,
+    data_files::is_data_file,
     external_plugin_store::{ExternalOptionsId, ExternalPluginStore, ExternalRuleId},
     rules::{RULES, RuleEnum},
     utils::ReactCompilerEnvOptions,
@@ -188,6 +189,10 @@ impl Config {
     }
 
     pub fn apply_overrides(&self, path: &Path) -> ResolvedLinterState {
+        if is_data_file(path) {
+            return self.resolve_data_file(path);
+        }
+
         if self.overrides.is_empty() {
             return self.base.clone();
         }

@@ -353,6 +353,11 @@ impl LintRunner {
         self.lint_service.directives_store()
     }
 
+    /// See [`ConfigStore::should_lint`](crate::ConfigStore::should_lint).
+    pub fn should_lint(&self, path: &Path) -> bool {
+        self.lint_service.linter().config.should_lint(path)
+    }
+
     /// Check if type-aware linting is enabled
     pub fn has_type_aware(&self) -> bool {
         self.type_aware_linter.is_some()

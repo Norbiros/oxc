@@ -48,6 +48,7 @@ mod actual_source;
 mod ast_util;
 mod config;
 mod context;
+mod data_files;
 mod disable_directives;
 mod external_linter;
 mod external_plugin_store;
@@ -80,6 +81,7 @@ mod tester;
 mod lint_runner;
 
 pub use crate::config::{normalize_rule_name, plugins::normalize_plugin_name};
+pub use crate::data_files::is_data_file;
 pub use crate::disable_directives::{
     DirectivePrefix, DisableDirectives, DisableRuleComment, RuleCommentRule, RuleCommentType,
     create_unused_directives_messages,
@@ -371,7 +373,8 @@ impl Linter {
 
         let is_partial_loader_file = ctx_host
             .file_extension()
-            .is_some_and(|ext| LINT_PARTIAL_LOADER_EXTENSIONS.iter().any(|e| e == &ext));
+            .is_some_and(|ext| LINT_PARTIAL_LOADER_EXTENSIONS.iter().any(|e| e == &ext))
+            || is_data_file(path);
 
         // Linting is done in 3 passes over the sub hosts.
         //

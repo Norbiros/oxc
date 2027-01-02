@@ -14,7 +14,7 @@ use oxc_config::{
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_linter::{
     Config, ConfigBuilderError, ConfigStoreBuilder, ExternalLinter, ExternalPluginStore,
-    LintFilter, Oxlintrc,
+    LintFilter, Oxlintrc, is_data_file,
 };
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
@@ -638,7 +638,10 @@ impl<'a> ConfigLoader<'a> {
         let configs = if search_for_nested_configs {
             // Discover config files by walking up from each file's directory
             let (discovered_configs, conflicts) = discover_configs_in_ancestors(
-                paths.iter().map(|path| Path::new(path.as_ref())),
+                paths
+                    .iter()
+                    .map(|path| Path::new(path.as_ref()))
+                    .filter(|path| !is_data_file(path)),
                 &oxlintrc.path,
             );
 

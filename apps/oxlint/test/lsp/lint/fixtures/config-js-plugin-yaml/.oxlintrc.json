@@ -1,0 +1,5 @@
+{
+  "jsPlugins": ["./plugin.js"],
+  "categories": { "correctness": "off" },
+  "overrides": [{ "files": ["test.yaml"], "rules": { "js-plugin/template-marker": "error" } }]
+}

@@ -358,6 +358,14 @@ impl CliRunner {
             files_to_lint.retain(|path| !ignore_matcher.should_ignore(Path::new(path)));
         }
 
+        // TODO(refactor): pull this into a shared function, so that the language server can use
+        // the same functionality.
+        let use_cross_module = lint_config.plugins().has_import()
+            || nested_configs.values().any(|config| config.plugins().has_import());
+
+        let config_store = ConfigStore::new(lint_config, nested_configs, external_plugin_store);
+        files_to_lint.retain(|path| config_store.should_lint(Path::new(path)));
+
         if debug_files && !misc_options.print_config {
             return crate::mode::run_debug_files(
                 files_to_lint.iter().map(|path| Path::new(path.as_ref())),
@@ -366,12 +374,6 @@ impl CliRunner {
             );
         }
 
-        // TODO(refactor): pull this into a shared function, so that the language server can use
-        // the same functionality.
-        let use_cross_module = lint_config.plugins().has_import()
-            || nested_configs.values().any(|config| config.plugins().has_import());
-
-        let config_store = ConfigStore::new(lint_config, nested_configs, external_plugin_store);
         let type_check_only = self.options.type_check_only;
         let type_aware = config_store.type_aware_enabled();
         let type_check = config_store.type_check_enabled();

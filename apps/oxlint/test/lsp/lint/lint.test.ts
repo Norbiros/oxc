@@ -67,6 +67,16 @@ describe("LSP linting", () => {
         await lintFixtureWithUnsavedContent(FIXTURES_DIR, path, "vue", content),
       ).toMatchSnapshot();
     });
+
+    it.each(["test.yaml", "other.yaml"])(
+      "should lint %s only if an override names it",
+      async (file) => {
+        const path = `config-js-plugin-yaml/${file}`;
+        expect(
+          await lintFixtureWithUnsavedContent(FIXTURES_DIR, path, "yaml", "key: template-bad\n"),
+        ).toMatchSnapshot();
+      },
+    );
   });
 
   describe("initializationOptions", () => {

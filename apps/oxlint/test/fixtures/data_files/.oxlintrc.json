@@ -1,0 +1,16 @@
+{
+  "jsPlugins": ["./plugin.ts"],
+  "plugins": ["import"],
+  "categories": { "correctness": "off" },
+  "rules": {
+    "data-files-plugin/report-file": "error",
+    "import/default": "error"
+  },
+  "overrides": [
+    { "files": ["files/**"], "rules": { "data-files-plugin/report-file": "error" } },
+    {
+      "files": ["**/pnpm-workspace.yaml", "**/package.json", "**/Dockerfile"],
+      "rules": { "data-files-plugin/no-bad": "error", "unicorn/filename-case": "error" }
+    }
+  ]
+}
